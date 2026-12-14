@@ -134,7 +134,15 @@ public class OrderMapper {
         List<OrderItemDetailResponse> itemResponses = new ArrayList<>();
         if (order.getOrderDetails() != null) {
             for (OrderDetail d : order.getOrderDetails()) {
-                itemResponses.add(toOrderItemDetailResponse(d));
+                OrderItemDetailResponse item = toOrderItemDetailResponse(d);
+                if (item != null) {
+                    item.setCostAmount(null);
+                    item.setGrossProfit(null);
+                    if (d.getBook() != null) {
+                        item.setSlug(d.getBook().getSlug());
+                    }
+                    itemResponses.add(item);
+                }
             }
         }
 

@@ -48,3 +48,6 @@ bookhub:
     max-batch-files: 10
     cdn-base-url: https://cdn.bookhub.vn
 
+  seed:
+    enabled: false
+

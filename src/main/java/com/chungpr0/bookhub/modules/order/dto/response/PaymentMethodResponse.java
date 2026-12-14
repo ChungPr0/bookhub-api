@@ -27,6 +27,7 @@ public class PaymentMethodResponse {
     @Schema(description = "Mô tả phương thức", example = "Thanh toán bằng tiền mặt khi shipper giao sách tới nhà")
     private String description;
 
+    @com.fasterxml.jackson.annotation.JsonProperty("isActive")
     @Schema(description = "Trạng thái kích hoạt", example = "true")
     private boolean isActive;
 

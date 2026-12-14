@@ -14,6 +14,8 @@ public interface BatchRepository extends JpaRepository<Batch, Long>, JpaSpecific
 
     Optional<Batch> findByBatchCode(String batchCode);
 
+    boolean existsByBookId(Long bookId);
+
     List<Batch> findByBookIdAndQuantityRemainingGreaterThanOrderByImportDateAscIdAsc(Long bookId, int remaining);
 
     List<Batch> findByReceiptId(Long receiptId);

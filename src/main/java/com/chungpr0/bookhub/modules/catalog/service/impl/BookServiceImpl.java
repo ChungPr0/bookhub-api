@@ -45,6 +45,7 @@ import com.chungpr0.bookhub.modules.catalog.repository.ReviewRepository;
 import com.chungpr0.bookhub.modules.catalog.repository.WishlistRepository;
 import com.chungpr0.bookhub.modules.catalog.repository.specification.BookSpecification;
 import com.chungpr0.bookhub.modules.catalog.service.BookService;
+import com.chungpr0.bookhub.modules.inventory.repository.BatchRepository;
 import com.chungpr0.bookhub.modules.order.repository.OrderDetailRepository;
 import com.chungpr0.bookhub.modules.user.entity.Customer;
 import com.chungpr0.bookhub.modules.user.repository.CustomerRepository;
@@ -88,6 +89,7 @@ public class BookServiceImpl implements BookService {
     private final WishlistRepository wishlistRepository;
     private final CustomerRepository customerRepository;
     private final OrderDetailRepository orderDetailRepository;
+    private final BatchRepository batchRepository;
     private final CartItemRepository cartItemRepository;
 
     @Override
@@ -129,7 +131,10 @@ public class BookServiceImpl implements BookService {
 
         PageMeta pageMeta = PageMeta.of(bookPage);
 
-        BookFacetsResponse facets = computeFacets(bookPage.getContent());
+        List<Book> facetSource = bookPage.getTotalPages() > 1
+                ? bookRepository.findAll(spec)
+                : bookPage.getContent();
+        BookFacetsResponse facets = computeFacets(facetSource);
 
         return BookSearchResponse.builder()
                 .items(items)
@@ -427,9 +432,21 @@ public class BookServiceImpl implements BookService {
                         .slug(b.getSlug())
                         .thumbnailUrl(b.getThumbnailUrl())
                         .authors(mapAuthors(b.getAuthors()))
+                        .category(b.getCategory() != null ? CategorySummaryResponse.builder()
+                                .id(b.getCategory().getId())
+                                .name(b.getCategory().getName())
+                                .slug(b.getCategory().getSlug())
+                                .build() : null)
+                        .publisher(b.getPublisher() != null ? PublisherSummaryResponse.builder()
+                                .id(b.getPublisher().getId())
+                                .name(b.getPublisher().getName())
+                                .slug(b.getPublisher().getSlug())
+                                .build() : null)
                         .originalPrice(b.getOriginalPrice())
                         .salePrice(b.getSalePrice())
+                        .discountPercent(b.getDiscountPercent())
                         .stockQuantity(b.getStockQuantity())
+                        .stockStatus(b.getStockStatus())
                         .status(b.getStatus())
                         .soldCount(b.getSoldCount())
                         .createdAt(b.getCreatedAt())
@@ -620,12 +637,9 @@ public class BookServiceImpl implements BookService {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Giá bán thực tế không được lớn hơn giá gốc");
         }
 
-        String cleanIsbn = null;
-        if (StringUtils.hasText(request.getIsbn())) {
-            cleanIsbn = request.getIsbn().trim();
-            if (bookRepository.existsByIsbn(cleanIsbn)) {
-                throw new AppException(ErrorCode.ISBN_ALREADY_EXISTS, "Mã ISBN đã thuộc về một cuốn sách khác");
-            }
+        String cleanIsbn = normalizeAndValidateIsbn(request.getIsbn());
+        if (cleanIsbn != null && bookRepository.existsByIsbn(cleanIsbn)) {
+            throw new AppException(ErrorCode.ISBN_ALREADY_EXISTS, "Mã ISBN đã thuộc về một cuốn sách khác");
         }
 
         Category category = categoryRepository.findById(request.getCategoryId())
@@ -699,12 +713,9 @@ public class BookServiceImpl implements BookService {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Giá bán thực tế không được lớn hơn giá gốc");
         }
 
-        String cleanIsbn = null;
-        if (StringUtils.hasText(request.getIsbn())) {
-            cleanIsbn = request.getIsbn().trim();
-            if (bookRepository.existsByIsbnAndIdNot(cleanIsbn, id)) {
-                throw new AppException(ErrorCode.ISBN_ALREADY_EXISTS, "Mã ISBN đã thuộc về một cuốn sách khác");
-            }
+        String cleanIsbn = normalizeAndValidateIsbn(request.getIsbn());
+        if (cleanIsbn != null && bookRepository.existsByIsbnAndIdNot(cleanIsbn, id)) {
+            throw new AppException(ErrorCode.ISBN_ALREADY_EXISTS, "Mã ISBN đã thuộc về một cuốn sách khác");
         }
 
         Category category = categoryRepository.findById(request.getCategoryId())
@@ -780,9 +791,24 @@ public class BookServiceImpl implements BookService {
             throw new AppException(ErrorCode.BOOK_HAS_TRANSACTIONS, "Không thể xóa cuốn sách này vì đã phát sinh " + orderCount + " đơn hàng. Vui lòng chuyển trạng thái sang Ngừng kinh doanh");
         }
 
+        if (batchRepository != null && batchRepository.existsByBookId(id)) {
+            throw new AppException(ErrorCode.BOOK_HAS_TRANSACTIONS, "Không thể xóa cuốn sách này vì đã phát sinh phiếu nhập kho. Vui lòng chuyển trạng thái sang Ngừng kinh doanh");
+        }
+
         cartItemRepository.deleteByBookId(id);
         wishlistRepository.deleteByBookId(id);
         bookRepository.delete(book);
+    }
+
+    private String normalizeAndValidateIsbn(String rawIsbn) {
+        if (!StringUtils.hasText(rawIsbn)) {
+            return null;
+        }
+        String normalized = rawIsbn.replace("-", "").trim();
+        if (!normalized.matches("^(97(8|9))?\\d{9}(\\d|X)$")) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Mã ISBN không hợp lệ (phải là 10 hoặc 13 chữ số)");
+        }
+        return normalized;
     }
 
     private String generateUniqueBookSlug(String title, Long currentId) {

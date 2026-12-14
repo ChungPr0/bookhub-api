@@ -46,7 +46,7 @@ import java.util.List;
 public class AdminCustomerServiceImpl implements AdminCustomerService {
 
     private static final long SILVER_THRESHOLD = 2_000_000L;
-    private static final long GOLD_THRESHOLD = 10_000_000L;
+    private static final long GOLD_THRESHOLD = 5_000_000L;
 
     private final CustomerRepository customerRepository;
     private final AccountRepository accountRepository;
@@ -245,6 +245,16 @@ public class AdminCustomerServiceImpl implements AdminCustomerService {
                 pageable
         );
 
+        java.util.Set<Long> orderIds = txPage.getContent().stream()
+                .map(PointTransaction::getOrderId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        java.util.Map<Long, String> orderCodeMap = orderIds.isEmpty()
+                ? java.util.Map.of()
+                : orderRepository.findAllById(orderIds).stream()
+                        .filter(o -> o.getOrderCode() != null)
+                        .collect(java.util.stream.Collectors.toMap(Order::getId, Order::getOrderCode, (a, b) -> a));
+
         List<PointTransactionResponse> items = txPage.getContent().stream()
                 .map(tx -> PointTransactionResponse.builder()
                         .id(tx.getId())
@@ -252,6 +262,7 @@ public class AdminCustomerServiceImpl implements AdminCustomerService {
                         .points(tx.getPoints())
                         .balanceAfter(tx.getBalanceAfter())
                         .orderId(tx.getOrderId())
+                        .orderCode(tx.getOrderId() != null ? orderCodeMap.get(tx.getOrderId()) : null)
                         .note(tx.getNote())
                         .createdAt(tx.getCreatedAt())
                         .build())

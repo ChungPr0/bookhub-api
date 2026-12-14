@@ -43,7 +43,7 @@ bookhub:
 
   vnpay:
     tmn-code: ${VNPAY_TMN_CODE:BOOKHUB}
-    hash-secret: ${VNPAY_HASH_SECRET:}
+    hash-secret: ${VNPAY_HASH_SECRET:BOOKHUB_VNPAY_SANDBOX_SECRET_KEY_2026}
     pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
     return-url: ${VNPAY_RETURN_URL:http://localhost:3000/checkout/result}
 
@@ -58,5 +58,7 @@ bookhub:
     max-file-size-mb: ${MEDIA_MAX_FILE_SIZE_MB:5}
     max-batch-files: ${MEDIA_MAX_BATCH_FILES:10}
     cdn-base-url: ${MEDIA_CDN_BASE_URL:https://cdn.bookhub.vn}
+    upload-dir: ${MEDIA_UPLOAD_DIR:uploads}
+    local-storage-enabled: ${MEDIA_LOCAL_STORAGE_ENABLED:true}
 
 

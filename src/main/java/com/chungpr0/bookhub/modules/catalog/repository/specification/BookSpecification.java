@@ -8,12 +8,12 @@ import com.chungpr0.bookhub.modules.catalog.entity.Book;
 import com.chungpr0.bookhub.modules.catalog.entity.Category;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
-import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public class BookSpecification {
@@ -40,9 +40,9 @@ public class BookSpecification {
                 }
 
                 if (StringUtils.hasText(filter.getCategorySlug())) {
-                    Path<Category> cat = root.get("category");
-                    Path<Category> parentCat = cat.get("parent");
-                    Path<Category> grandParentCat = parentCat.get("parent");
+                    Join<Book, Category> cat = root.join("category", JoinType.LEFT);
+                    Join<Category, Category> parentCat = cat.join("parent", JoinType.LEFT);
+                    Join<Category, Category> grandParentCat = parentCat.join("parent", JoinType.LEFT);
 
                     Predicate direct = cb.equal(cat.get("slug"), filter.getCategorySlug());
                     Predicate level2 = cb.equal(parentCat.get("slug"), filter.getCategorySlug());
@@ -62,7 +62,17 @@ public class BookSpecification {
                 }
 
                 if (StringUtils.hasText(filter.getLanguage())) {
-                    predicates.add(cb.equal(cb.upper(root.get("language")), filter.getLanguage().trim().toUpperCase()));
+                    List<String> languages = Arrays.stream(filter.getLanguage().split(","))
+                            .map(String::trim)
+                            .filter(StringUtils::hasText)
+                            .map(String::toUpperCase)
+                            .distinct()
+                            .toList();
+                    if (languages.size() == 1) {
+                        predicates.add(cb.equal(cb.upper(root.get("language")), languages.get(0)));
+                    } else if (languages.size() > 1) {
+                        predicates.add(cb.upper(root.get("language")).in(languages));
+                    }
                 }
 
                 if (StringUtils.hasText(filter.getCoverType())) {

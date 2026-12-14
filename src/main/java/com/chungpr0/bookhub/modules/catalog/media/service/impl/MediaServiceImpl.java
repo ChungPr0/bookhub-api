@@ -9,36 +9,61 @@ import com.chungpr0.bookhub.modules.catalog.media.dto.MediaUploadResponse;
 import com.chungpr0.bookhub.modules.catalog.media.enums.MediaFolder;
 import com.chungpr0.bookhub.modules.catalog.media.service.MediaService;
 import com.chungpr0.bookhub.security.UserPrincipal;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
-@lombok.RequiredArgsConstructor
 public class MediaServiceImpl implements MediaService {
 
+    private static final Set<String> PLACEHOLDER_CDN_URLS = Set.of(
+            "https://cdn.bookhub.vn",
+            "https://cdn.yourdomain.com"
+    );
+
     private final com.chungpr0.bookhub.modules.catalog.media.config.MediaProperties mediaProperties;
+    private final boolean persistToDisk;
+
+    @Autowired
+    public MediaServiceImpl(com.chungpr0.bookhub.modules.catalog.media.config.MediaProperties mediaProperties) {
+        this.mediaProperties = mediaProperties;
+        this.persistToDisk = mediaProperties.isLocalStorageEnabled();
+    }
 
     public MediaServiceImpl() {
         this.mediaProperties = new com.chungpr0.bookhub.modules.catalog.media.config.MediaProperties();
+        this.persistToDisk = false;
     }
 
     @Override
     public MediaUploadResponse uploadSingle(MultipartFile file, MediaFolder folder, UserPrincipal principal) {
         validateFolderAccess(folder, principal);
-        validateFile(file);
+        byte[] bytes = validateAndReadFile(file);
 
         String generatedBase = generateWebpFileName(file.getOriginalFilename());
         OffsetDateTime now = OffsetDateTime.now();
         String path = String.format("%s/%d/%02d/%s", folder.name().toLowerCase(), now.getYear(), now.getMonthValue(), generatedBase);
+        String thumbPath = path.replace(".webp", "-thumb.webp");
 
-        String url = mediaProperties.getCdnBaseUrl() + "/" + path;
-        String thumbUrl = mediaProperties.getCdnBaseUrl() + "/" + path.replace(".webp", "-thumb.webp");
+        saveBytesIfEnabled(path, thumbPath, bytes);
+
+        String baseUrl = resolvePublicBaseUrl();
+        String url = baseUrl + "/" + path;
+        String thumbUrl = baseUrl + "/" + thumbPath;
 
         return MediaUploadResponse.builder()
                 .url(url)
@@ -67,20 +92,25 @@ public class MediaServiceImpl implements MediaService {
         }
 
         // Atomic validation: all files must pass validation first
+        List<byte[]> fileBytesList = new ArrayList<>(files.size());
         for (MultipartFile file : files) {
-            validateFile(file);
+            fileBytesList.add(validateAndReadFile(file));
         }
 
         OffsetDateTime now = OffsetDateTime.now();
+        String baseUrl = resolvePublicBaseUrl();
         List<MediaBatchItemResponse> items = new ArrayList<>();
 
         for (int i = 0; i < files.size(); i++) {
             MultipartFile file = files.get(i);
             String generatedBase = generateWebpFileName(file.getOriginalFilename());
             String path = String.format("%s/%d/%02d/%s", folder.name().toLowerCase(), now.getYear(), now.getMonthValue(), generatedBase);
+            String thumbPath = path.replace(".webp", "-thumb.webp");
 
-            String url = mediaProperties.getCdnBaseUrl() + "/" + path;
-            String thumbUrl = mediaProperties.getCdnBaseUrl() + "/" + path.replace(".webp", "-thumb.webp");
+            saveBytesIfEnabled(path, thumbPath, fileBytesList.get(i));
+
+            String url = baseUrl + "/" + path;
+            String thumbUrl = baseUrl + "/" + thumbPath;
 
             items.add(MediaBatchItemResponse.builder()
                     .sortOrder(i)
@@ -99,6 +129,40 @@ public class MediaServiceImpl implements MediaService {
                 .build();
     }
 
+    private void saveBytesIfEnabled(String relativePath, String thumbRelativePath, byte[] bytes) {
+        if (!persistToDisk || !StringUtils.hasText(mediaProperties.getUploadDir())) {
+            return;
+        }
+        try {
+            Path rootDir = Paths.get(mediaProperties.getUploadDir()).toAbsolutePath().normalize();
+            Path targetFile = rootDir.resolve(relativePath).normalize();
+            Path thumbFile = rootDir.resolve(thumbRelativePath).normalize();
+            if (!targetFile.startsWith(rootDir) || !thumbFile.startsWith(rootDir)) {
+                throw new AppException(ErrorCode.STORAGE_SERVICE_ERROR, "Đường dẫn lưu trữ không hợp lệ");
+            }
+            Files.createDirectories(targetFile.getParent());
+            Files.write(targetFile, bytes);
+            Files.write(thumbFile, bytes);
+        } catch (IOException e) {
+            throw new AppException(ErrorCode.STORAGE_SERVICE_ERROR, "Không thể lưu tệp tin hình ảnh");
+        }
+    }
+
+    private String resolvePublicBaseUrl() {
+        String configured = mediaProperties.getCdnBaseUrl() != null
+                ? mediaProperties.getCdnBaseUrl().trim().replaceAll("/+$", "")
+                : "";
+
+        if (persistToDisk && (configured.isEmpty() || PLACEHOLDER_CDN_URLS.contains(configured))) {
+            if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes) {
+                return ServletUriComponentsBuilder.fromCurrentContextPath()
+                        .path("/uploads")
+                        .toUriString();
+            }
+        }
+        return configured.isEmpty() ? "https://cdn.bookhub.vn" : configured;
+    }
+
     private void validateFolderAccess(MediaFolder folder, UserPrincipal principal) {
         if (principal == null) {
             return;
@@ -111,7 +175,7 @@ public class MediaServiceImpl implements MediaService {
         }
     }
 
-    private void validateFile(MultipartFile file) {
+    private byte[] validateAndReadFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new AppException(ErrorCode.FILE_REQUIRED, "Vui lòng chọn tệp tin hình ảnh cần tải lên");
         }
@@ -129,6 +193,7 @@ public class MediaServiceImpl implements MediaService {
             if (!isValidImageMagicBytes(bytes)) {
                 throw new AppException(ErrorCode.UNSUPPORTED_FILE_TYPE, "Hệ thống chỉ hỗ trợ định dạng JPG, PNG hoặc WEBP");
             }
+            return bytes;
         } catch (IOException e) {
             throw new AppException(ErrorCode.STORAGE_SERVICE_ERROR, "Không thể đọc dữ liệu tệp tin hình ảnh");
         }
@@ -155,13 +220,14 @@ public class MediaServiceImpl implements MediaService {
     }
 
     private String generateWebpFileName(String originalFilename) {
-        String baseName = "image-" + UUID.randomUUID().toString().substring(0, 8);
+        String shortId = UUID.randomUUID().toString().substring(0, 8);
+        String baseName = "image-" + shortId;
         if (originalFilename != null && !originalFilename.isBlank()) {
             int dotIndex = originalFilename.lastIndexOf('.');
             String nameWithoutExt = dotIndex > 0 ? originalFilename.substring(0, dotIndex) : originalFilename;
             String slug = SlugUtils.toSlug(nameWithoutExt);
             if (!slug.isBlank()) {
-                baseName = slug;
+                baseName = slug + "-" + shortId;
             }
         }
         return baseName + ".webp";

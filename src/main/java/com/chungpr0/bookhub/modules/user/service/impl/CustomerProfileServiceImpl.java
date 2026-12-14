@@ -7,6 +7,10 @@ import com.chungpr0.bookhub.common.enums.PointTransactionType;
 import com.chungpr0.bookhub.common.exception.AppException;
 import com.chungpr0.bookhub.common.exception.ErrorCode;
 import com.chungpr0.bookhub.common.exception.ValidationException;
+import com.chungpr0.bookhub.config.CorsProperties;
+import com.chungpr0.bookhub.modules.catalog.media.config.MediaProperties;
+import com.chungpr0.bookhub.modules.order.entity.Order;
+import com.chungpr0.bookhub.modules.order.repository.OrderRepository;
 import com.chungpr0.bookhub.modules.user.dto.request.UpdateProfileRequest;
 import com.chungpr0.bookhub.modules.user.dto.response.CustomerProfileResponse;
 import com.chungpr0.bookhub.modules.user.dto.response.PointTransactionResponse;
@@ -31,6 +35,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -45,6 +53,9 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
     private final CustomerRepository customerRepository;
     private final StaffRepository staffRepository;
     private final PointTransactionRepository pointTransactionRepository;
+    private final OrderRepository orderRepository;
+    private final MediaProperties mediaProperties;
+    private final CorsProperties corsProperties;
 
     @Override
     @Transactional(readOnly = true)
@@ -64,13 +75,13 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
         // Validate avatarUrl domain if provided
         if (StringUtils.hasText(request.getAvatarUrl())) {
             String avatarUrl = request.getAvatarUrl().trim();
-            if (!avatarUrl.startsWith(CDN_AVATAR_PREFIX)) {
+            if (!isAllowedAvatarUrl(avatarUrl)) {
                 throw new ValidationException(
                         "Dữ liệu không hợp lệ, vui lòng kiểm tra lại",
                         List.of(new FieldErrorItem(
                                 "avatarUrl",
                                 "INVALID_FORMAT",
-                                "Đường dẫn ảnh đại diện phải thuộc hệ thống CDN BookHub (" + CDN_AVATAR_PREFIX + ")",
+                                "Đường dẫn ảnh đại diện phải thuộc hệ thống lưu trữ BookHub",
                                 avatarUrl
                         ))
                 );
@@ -135,7 +146,10 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
                 effectivePageable
         );
 
-        Page<PointTransactionResponse> responsePage = transactionPage.map(this::mapToPointTransactionResponse);
+        Map<Long, String> orderCodeMap = resolveOrderCodes(transactionPage.getContent());
+        Page<PointTransactionResponse> responsePage = transactionPage.map(
+                tx -> mapToPointTransactionResponse(tx, tx.getOrderId() != null ? orderCodeMap.get(tx.getOrderId()) : null)
+        );
 
         return PointsOverviewResponse.builder()
                 .summary(summary)
@@ -206,13 +220,50 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
         };
     }
 
-    private PointTransactionResponse mapToPointTransactionResponse(PointTransaction tx) {
+    private boolean isAllowedAvatarUrl(String avatarUrl) {
+        if (avatarUrl.startsWith(CDN_AVATAR_PREFIX)
+                || avatarUrl.matches("^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?/uploads/avatars/.+$")) {
+            return true;
+        }
+        if (mediaProperties != null && StringUtils.hasText(mediaProperties.getCdnBaseUrl())) {
+            String cdnPrefix = mediaProperties.getCdnBaseUrl().trim().replaceAll("/+$", "") + "/avatars/";
+            if (avatarUrl.startsWith(cdnPrefix)) {
+                return true;
+            }
+        }
+        if (corsProperties != null && StringUtils.hasText(corsProperties.getBackendUrl())) {
+            String backendPrefix = corsProperties.getBackendUrl().trim().replaceAll("/+$", "") + "/uploads/avatars/";
+            if (avatarUrl.startsWith(backendPrefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Map<Long, String> resolveOrderCodes(List<PointTransaction> transactions) {
+        if (orderRepository == null || transactions == null || transactions.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> orderIds = transactions.stream()
+                .map(PointTransaction::getOrderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (orderIds.isEmpty()) {
+            return Map.of();
+        }
+        return orderRepository.findAllById(orderIds).stream()
+                .filter(o -> o.getOrderCode() != null)
+                .collect(Collectors.toMap(Order::getId, Order::getOrderCode, (a, b) -> a));
+    }
+
+    private PointTransactionResponse mapToPointTransactionResponse(PointTransaction tx, String orderCode) {
         return PointTransactionResponse.builder()
                 .id(tx.getId())
                 .type(tx.getType())
                 .points(tx.getPoints())
                 .balanceAfter(tx.getBalanceAfter())
                 .orderId(tx.getOrderId())
+                .orderCode(orderCode)
                 .note(tx.getNote())
                 .createdAt(tx.getCreatedAt())
                 .build();

@@ -20,6 +20,9 @@ public class OrderItemDetailResponse {
     @Schema(description = "ID cuốn sách", example = "101")
     private Long bookId;
 
+    @Schema(description = "Slug cuốn sách", example = "nha-gia-kim")
+    private String slug;
+
     @Schema(description = "Tên cuốn sách (snapshot)", example = "Nhà Giả Kim")
     private String title;
 
@@ -38,9 +41,11 @@ public class OrderItemDetailResponse {
     @Schema(description = "Thành tiền dòng sách (VND)", example = "126400")
     private Long lineTotal;
 
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     @Schema(description = "Giá vốn xuất kho FIFO (dành cho Admin/Manager/Staff)", example = "94800")
     private Long costAmount;
 
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     @Schema(description = "Lợi nhuận gộp ước tính (dành cho Admin/Manager/Staff)", example = "31600")
     private Long grossProfit;
 }

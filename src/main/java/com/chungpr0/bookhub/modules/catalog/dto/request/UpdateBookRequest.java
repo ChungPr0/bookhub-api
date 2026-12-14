@@ -31,8 +31,8 @@ public class UpdateBookRequest {
     @Schema(description = "Phiên bản dữ liệu hiện tại trong DB phục vụ Optimistic Locking", example = "4")
     private Integer version;
 
-    @Pattern(regexp = "^(97(8|9))?\\d{9}(\\d|X)$|^$", message = "Mã ISBN không hợp lệ (phải là 10 hoặc 13 chữ số)")
-    @Schema(description = "Mã ISBN (10 hoặc 13 chữ số, có thể để trống)", example = "9786045629870")
+    @Pattern(regexp = "^[0-9X-]+$|^$", message = "Mã ISBN không hợp lệ (chỉ gồm chữ số, ký tự X hoặc dấu gạch ngang)")
+    @Schema(description = "Mã ISBN (10 hoặc 13 chữ số, hỗ trợ dấu gạch ngang, có thể để trống)", example = "9786045629870")
     private String isbn;
 
     @NotBlank(message = "Tiêu đề cuốn sách không được để trống")

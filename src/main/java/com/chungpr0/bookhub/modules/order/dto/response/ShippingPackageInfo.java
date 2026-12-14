@@ -24,6 +24,7 @@ public class ShippingPackageInfo {
     @Schema(description = "Phân vùng địa lý giao hàng (INNER_CITY hoặc OUTER_CITY)", example = "INNER_CITY")
     private DeliveryRegion region;
 
+    @com.fasterxml.jackson.annotation.JsonProperty("isFreeShippingEligible")
     @Schema(description = "Có đủ điều kiện được miễn phí vận chuyển hay không", example = "false")
     private boolean isFreeShippingEligible;
 

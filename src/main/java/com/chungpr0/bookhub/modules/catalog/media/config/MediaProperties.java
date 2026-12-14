@@ -23,5 +23,15 @@ public class MediaProperties {
      * Base CDN URL for static media assets. Default: https://cdn.bookhub.vn.
      */
     private String cdnBaseUrl = "https://cdn.bookhub.vn";
+
+    /**
+     * Local directory for storing uploaded media files in dev/self-hosted mode.
+     */
+    private String uploadDir = "uploads";
+
+    /**
+     * Whether to persist uploaded media bytes to local disk and serve via /uploads/**.
+     */
+    private boolean localStorageEnabled = true;
 }
 

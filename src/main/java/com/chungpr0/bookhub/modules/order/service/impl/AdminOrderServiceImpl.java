@@ -472,9 +472,18 @@ public class AdminOrderServiceImpl implements AdminOrderService {
         order.setPaymentStatus(PaymentStatus.REFUNDED);
         order = orderRepository.save(order);
 
+        PaymentMethodCode refundMethodCode = PaymentMethodCode.BANK_TRANSFER;
+        if (StringUtils.hasText(request.getRefundMethod())) {
+            try {
+                refundMethodCode = PaymentMethodCode.valueOf(request.getRefundMethod().trim().toUpperCase());
+            } catch (IllegalArgumentException ignored) {
+                refundMethodCode = PaymentMethodCode.BANK_TRANSFER;
+            }
+        }
+
         Payment payment = Payment.builder()
                 .order(order)
-                .method(PaymentMethodCode.BANK_TRANSFER)
+                .method(refundMethodCode)
                 .amount(-request.getRefundAmount())
                 .status(PaymentTxnStatus.REFUNDED)
                 .transactionRef(request.getRefundTransactionRef().trim())

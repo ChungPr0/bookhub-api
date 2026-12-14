@@ -41,3 +41,6 @@ build/
 !.env.example
 *-local.yaml
 application-local.yaml
+
+# Local Uploaded Media Files
+uploads/

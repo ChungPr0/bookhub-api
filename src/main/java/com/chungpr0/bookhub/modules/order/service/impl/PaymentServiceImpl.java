@@ -116,6 +116,11 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public String generateVnpayPaymentUrl(Order order, String ipAddress, String bankCode) {
+        String txnRef = order.getOrderCode() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        return generateVnpayPaymentUrlWithTxnRef(order, ipAddress, bankCode, txnRef);
+    }
+
+    private String generateVnpayPaymentUrlWithTxnRef(Order order, String ipAddress, String bankCode, String txnRef) {
         String clientIp = StringUtils.hasText(ipAddress) ? ipAddress : "127.0.0.1";
         OffsetDateTime now = DateTimeUtils.nowVietnam();
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -123,7 +128,6 @@ public class PaymentServiceImpl implements PaymentService {
         String expireDate = now.plusMinutes(orderProperties.getVnpayTimeoutMinutes()).format(formatter);
 
         long amount = order.getFinalAmount() * 100L; // VNPAY takes amount in xu (x100)
-        String txnRef = order.getOrderCode() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
 
         Map<String, String> vnpParams = new HashMap<>();
         vnpParams.put("vnp_Version", "2.1.0");
@@ -205,8 +209,8 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         String bankCode = request != null ? request.getBankCode() : null;
-        String paymentUrl = generateVnpayPaymentUrl(order, ipAddress, bankCode);
-        String txnRef = "TXN-" + order.getOrderCode() + "-V2";
+        String txnRef = order.getOrderCode() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        String paymentUrl = generateVnpayPaymentUrlWithTxnRef(order, ipAddress, bankCode, txnRef);
 
         return RecreatePaymentUrlResponse.builder()
                 .paymentUrl(paymentUrl)

@@ -1,6 +1,7 @@
 package com.chungpr0.bookhub.modules.catalog.dto.response;
 
 import com.chungpr0.bookhub.common.enums.BookStatus;
+import com.chungpr0.bookhub.common.enums.StockStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -39,14 +40,26 @@ public class AdminBookResponse {
     @Builder.Default
     private List<AuthorSummaryResponse> authors = new ArrayList<>();
 
+    @Schema(description = "Danh mục trực tiếp")
+    private CategorySummaryResponse category;
+
+    @Schema(description = "Nhà xuất bản")
+    private PublisherSummaryResponse publisher;
+
     @Schema(description = "Giá gốc (VND)", example = "79000")
     private Long originalPrice;
 
     @Schema(description = "Giá bán thực tế (VND)", example = "63200")
     private Long salePrice;
 
+    @Schema(description = "Phần trăm giảm giá (%)", example = "20")
+    private int discountPercent;
+
     @Schema(description = "Tồn kho thực tế trong kho", example = "150")
     private int stockQuantity;
+
+    @Schema(description = "Trạng thái tồn kho", example = "IN_STOCK")
+    private StockStatus stockStatus;
 
     @Schema(description = "Trạng thái kinh doanh", example = "ACTIVE")
     private BookStatus status;

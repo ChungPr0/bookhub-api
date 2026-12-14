@@ -29,8 +29,11 @@ public class PointTransactionResponse {
     @Schema(description = "Số dư điểm sau giao dịch", example = "1420")
     private int balanceAfter;
 
-    @Schema(description = "Mã đơn hàng liên quan (nếu có)", example = "101")
+    @Schema(description = "ID đơn hàng liên quan (nếu có)", example = "101")
     private Long orderId;
+
+    @Schema(description = "Mã đơn hàng liên quan (nếu có)", example = "BH-20261005-0042")
+    private String orderCode;
 
     @Schema(description = "Ghi chú giao dịch", example = "Tích điểm từ đơn hàng")
     private String note;
