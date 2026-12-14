@@ -61,4 +61,8 @@ bookhub:
     upload-dir: ${MEDIA_UPLOAD_DIR:uploads}
     local-storage-enabled: ${MEDIA_LOCAL_STORAGE_ENABLED:true}
 
+  sms:
+    discord-webhook-url: ${SMS_DISCORD_WEBHOOK_URL:}
+    webhook-timeout-seconds: ${SMS_WEBHOOK_TIMEOUT_SECONDS:5}
+
 
