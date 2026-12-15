@@ -30,6 +30,8 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
 
     long countByPaymentMethodCodeAndPaymentStatus(PaymentMethodCode code, PaymentStatus paymentStatus);
 
+    long countByStatusAndPaymentMethodCodeAndPaymentStatus(OrderStatus status, PaymentMethodCode code, PaymentStatus paymentStatus);
+
     long countByPaymentStatus(PaymentStatus paymentStatus);
 
     Page<Order> findByCustomerId(Long customerId, Pageable pageable);

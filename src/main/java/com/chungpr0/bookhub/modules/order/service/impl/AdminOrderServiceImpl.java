@@ -109,7 +109,8 @@ public class AdminOrderServiceImpl implements AdminOrderService {
         long cancelled = orderRepository.countByStatus(OrderStatus.CANCELLED);
         long returned = orderRepository.countByStatus(OrderStatus.RETURNED);
 
-        long unpaidBankTransfer = orderRepository.countByPaymentMethodCodeAndPaymentStatus(
+        long unpaidBankTransfer = orderRepository.countByStatusAndPaymentMethodCodeAndPaymentStatus(
+                OrderStatus.PENDING,
                 PaymentMethodCode.BANK_TRANSFER,
                 PaymentStatus.UNPAID
         );
