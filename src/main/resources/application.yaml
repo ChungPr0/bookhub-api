@@ -47,6 +47,9 @@ bookhub:
     pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
     return-url: ${VNPAY_RETURN_URL:http://localhost:3000/checkout/result}
 
+  sepay:
+    api-key: ${SEPAY_API_KEY:}
+
   order:
     vnpay-timeout-minutes: ${ORDER_VNPAY_TIMEOUT_MINUTES:15}
     bank-transfer-timeout-hours: ${ORDER_BANK_TRANSFER_TIMEOUT_HOURS:48}

@@ -1,6 +1,7 @@
 package com.chungpr0.bookhub.modules.order.service;
 
 import com.chungpr0.bookhub.modules.order.dto.request.RecreatePaymentUrlRequest;
+import com.chungpr0.bookhub.modules.order.dto.request.SepayWebhookRequest;
 import com.chungpr0.bookhub.modules.order.dto.request.UpdatePaymentMethodRequest;
 import com.chungpr0.bookhub.modules.order.dto.response.PaymentMethodResponse;
 import com.chungpr0.bookhub.modules.order.dto.response.RecreatePaymentUrlResponse;
@@ -25,5 +26,7 @@ public interface PaymentService {
     String processVnpayIpn(Map<String, String> params);
 
     VnpayReturnResponse processVnpayReturn(Map<String, String> params);
+
+    boolean processSepayWebhook(String authorizationHeader, SepayWebhookRequest request);
 }
 

@@ -29,4 +29,3 @@ public class VnpayProperties {
      */
     private String returnUrl = "http://localhost:3000/checkout/result";
 }
-

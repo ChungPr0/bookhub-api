@@ -4,6 +4,7 @@ import com.chungpr0.bookhub.common.exception.AppException;
 import com.chungpr0.bookhub.common.exception.ErrorCode;
 import com.chungpr0.bookhub.common.util.DateTimeUtils;
 import com.chungpr0.bookhub.modules.order.dto.request.RecreatePaymentUrlRequest;
+import com.chungpr0.bookhub.modules.order.dto.request.SepayWebhookRequest;
 import com.chungpr0.bookhub.modules.order.dto.request.UpdatePaymentMethodRequest;
 import com.chungpr0.bookhub.modules.order.dto.response.PaymentMethodResponse;
 import com.chungpr0.bookhub.modules.order.dto.response.RecreatePaymentUrlResponse;
@@ -35,15 +36,19 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -58,6 +63,9 @@ public class PaymentServiceImpl implements PaymentService {
     private final OrderMapper orderMapper;
     private final com.chungpr0.bookhub.modules.order.config.VnpayProperties vnpayProperties;
     private final com.chungpr0.bookhub.modules.order.config.OrderProperties orderProperties;
+    private final com.chungpr0.bookhub.modules.order.config.SepayProperties sepayProperties;
+
+    private static final Pattern ORDER_CODE_PATTERN = Pattern.compile("(?i)ORD[-\\s]?(\\d{8})[-\\s]?([A-Z0-9]{6})");
 
     @Override
     @Transactional(readOnly = true)
@@ -302,6 +310,7 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
+    @Transactional
     public VnpayReturnResponse processVnpayReturn(Map<String, String> params) {
         boolean validSignature = verifyChecksum(params);
         String txnRef = params.get("vnp_TxnRef");
@@ -311,6 +320,11 @@ public class PaymentServiceImpl implements PaymentService {
         String responseCode = params.get("vnp_ResponseCode");
 
         boolean isSuccess = validSignature && "00".equals(responseCode);
+
+        // Fallback idempotent confirmation for Sandbox environments where VNPay IPN may not reach the server
+        if (validSignature && StringUtils.hasText(txnRef)) {
+            processVnpayIpn(params);
+        }
 
         return VnpayReturnResponse.builder()
                 .orderCode(orderCode)
@@ -354,6 +368,120 @@ public class PaymentServiceImpl implements PaymentService {
 
         String actualHash = hmacSHA512(vnpayProperties.getHashSecret(), hashData.toString());
         return actualHash.equalsIgnoreCase(vnpSecureHash);
+    }
+
+    @Override
+    @Transactional
+    public boolean processSepayWebhook(String authorizationHeader, SepayWebhookRequest request) {
+        String configuredKey = sepayProperties.getApiKey();
+        if (!StringUtils.hasText(configuredKey)) {
+            log.warn("SePay webhook rejected: SEPAY_API_KEY is not configured");
+            return false;
+        }
+
+        if (!isValidSepayAuthorization(authorizationHeader, configuredKey.trim())) {
+            log.warn("SePay webhook rejected: invalid Authorization header");
+            return false;
+        }
+
+        if (request == null || !"in".equalsIgnoreCase(request.getTransferType())) {
+            return true;
+        }
+
+        String orderCode = extractOrderCodeFromSepay(request);
+        if (!StringUtils.hasText(orderCode)) {
+            log.info("SePay webhook ignored: no BookHub order code found in content='{}'", request.getContent());
+            return true;
+        }
+
+        Optional<Order> orderOpt = orderRepository.findByOrderCode(orderCode);
+        if (orderOpt.isEmpty()) {
+            log.info("SePay webhook ignored: order '{}' not found", orderCode);
+            return true;
+        }
+
+        Order order = orderOpt.get();
+        if (order.getPaymentStatus() == PaymentStatus.PAID) {
+            return true;
+        }
+
+        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.RETURNED) {
+            log.warn("SePay webhook ignored: order '{}' is already {}", orderCode, order.getStatus());
+            return true;
+        }
+
+        long transferAmount = request.getTransferAmount() != null ? request.getTransferAmount() : 0L;
+        if (transferAmount < order.getFinalAmount()) {
+            log.warn("SePay webhook underpaid for order '{}': received={}, expected={}",
+                    orderCode, transferAmount, order.getFinalAmount());
+            return true;
+        }
+
+        String txnRef = request.getId() != null
+                ? "SEPAY-" + request.getId()
+                : "SEPAY-" + orderCode + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+
+        Payment payment = Payment.builder()
+                .order(order)
+                .method(PaymentMethodCode.BANK_TRANSFER)
+                .amount(transferAmount)
+                .status(PaymentTxnStatus.SUCCESS)
+                .transactionRef(txnRef)
+                .providerTransactionNo(request.getReferenceCode())
+                .bankCode(request.getGateway())
+                .paidAt(DateTimeUtils.nowVietnam())
+                .rawResponse(request.toString())
+                .build();
+        paymentRepository.save(payment);
+
+        order.setPaymentStatus(PaymentStatus.PAID);
+        OrderStatus fromStatus = order.getStatus();
+        if (order.getStatus() == OrderStatus.PENDING) {
+            order.setStatus(OrderStatus.CONFIRMED);
+            order.setConfirmedAt(DateTimeUtils.nowVietnam());
+        }
+        orderRepository.save(order);
+
+        String gatewayName = StringUtils.hasText(request.getGateway()) ? request.getGateway() : "ngân hàng";
+        OrderStatusHistory history = OrderStatusHistory.builder()
+                .order(order)
+                .fromStatus(fromStatus)
+                .toStatus(order.getStatus())
+                .note("Hệ thống tự động xác nhận sau khi nhận chuyển khoản qua SePay (" + gatewayName + ")")
+                .actorType(ActorType.SYSTEM)
+                .build();
+        orderStatusHistoryRepository.save(history);
+
+        log.info("SePay webhook confirmed order '{}' (amount={}, gateway={})", orderCode, transferAmount, gatewayName);
+        return true;
+    }
+
+    private boolean isValidSepayAuthorization(String authorizationHeader, String expectedKey) {
+        if (!StringUtils.hasText(authorizationHeader)) {
+            return false;
+        }
+        String token = authorizationHeader.trim();
+        if (token.regionMatches(true, 0, "Apikey ", 0, 7)) {
+            token = token.substring(7).trim();
+        } else if (token.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            token = token.substring(7).trim();
+        }
+        return MessageDigest.isEqual(
+                token.getBytes(StandardCharsets.UTF_8),
+                expectedKey.getBytes(StandardCharsets.UTF_8)
+        );
+    }
+
+    private String extractOrderCodeFromSepay(SepayWebhookRequest request) {
+        String[] candidates = { request.getCode(), request.getContent(), request.getDescription() };
+        for (String text : candidates) {
+            if (!StringUtils.hasText(text)) continue;
+            Matcher matcher = ORDER_CODE_PATTERN.matcher(text);
+            if (matcher.find()) {
+                return "ORD-" + matcher.group(1) + "-" + matcher.group(2).toUpperCase(Locale.ROOT);
+            }
+        }
+        return null;
     }
 
     private String hmacSHA512(String key, String data) {

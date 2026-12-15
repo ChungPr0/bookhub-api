@@ -64,12 +64,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -900,24 +903,36 @@ public class OrderServiceImpl implements OrderService {
         String bankName = "Vietcombank";
         String accountNumber = "0011004567890";
         String accountName = "NHA SACH BOOKHUB VIET NAM";
-        String template = "BOOKHUB " + order.getOrderCode();
+        String transferContent = "BOOKHUB " + order.getOrderCode();
 
         PaymentMethod pm = order.getPaymentMethod();
         if (pm != null && StringUtils.hasText(pm.getBankName())) {
-            bankName = pm.getBankName();
+            bankName = pm.getBankName().trim();
         }
         if (pm != null && StringUtils.hasText(pm.getAccountNumber())) {
-            accountNumber = pm.getAccountNumber();
+            accountNumber = pm.getAccountNumber().trim();
         }
         if (pm != null && StringUtils.hasText(pm.getAccountName())) {
-            accountName = pm.getAccountName();
+            accountName = pm.getAccountName().trim();
+        }
+        if (pm != null && StringUtils.hasText(pm.getTransferContentTemplate())) {
+            String tpl = pm.getTransferContentTemplate().trim();
+            transferContent = tpl.contains("{orderCode}")
+                    ? tpl.replace("{orderCode}", order.getOrderCode())
+                    : tpl + " " + order.getOrderCode();
         }
 
+        String bankBin = resolveVietQrBankBin(bankName);
+        String encodedInfo = URLEncoder.encode(transferContent, StandardCharsets.UTF_8).replace("+", "%20");
+        String encodedName = URLEncoder.encode(accountName, StandardCharsets.UTF_8).replace("+", "%20");
+
         String qrUrl = String.format(
-                "https://img.vietqr.io/image/970436-%s-compact2.png?amount=%d&addInfo=%s",
+                "https://img.vietqr.io/image/%s-%s-compact2.png?amount=%d&addInfo=%s&accountName=%s",
+                bankBin,
                 accountNumber,
                 order.getFinalAmount(),
-                template
+                encodedInfo,
+                encodedName
         );
 
         return BankTransferInstructionResponse.builder()
@@ -925,9 +940,42 @@ public class OrderServiceImpl implements OrderService {
                 .accountNumber(accountNumber)
                 .accountName(accountName)
                 .amount(order.getFinalAmount())
-                .transferContent(template)
+                .transferContent(transferContent)
                 .qrCodeUrl(qrUrl)
                 .build();
+    }
+
+    private String resolveVietQrBankBin(String bankName) {
+        if (!StringUtils.hasText(bankName)) {
+            return "970436";
+        }
+        String trimmed = bankName.trim();
+        if (trimmed.matches("\\d{6}")) {
+            return trimmed;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.contains("vietcombank") || lower.contains("vcb") || lower.contains("ngoại thương")) return "970436";
+        if (lower.contains("mbbank") || lower.contains("mb bank") || lower.equals("mb") || lower.contains("quân đội")) return "970422";
+        if (lower.contains("techcombank") || lower.contains("tcb") || lower.contains("kỹ thương")) return "970407";
+        if (lower.contains("bidv") || lower.contains("đầu tư và phát triển")) return "970418";
+        if (lower.contains("vietinbank") || lower.contains("icb") || lower.contains("công thương")) return "970415";
+        if (lower.contains("acb") || lower.contains("á châu")) return "970416";
+        if (lower.contains("vpbank") || lower.contains("việt nam thịnh vượng")) return "970432";
+        if (lower.contains("tpbank") || lower.contains("tiên phong")) return "970423";
+        if (lower.contains("sacombank") || lower.contains("stb") || lower.contains("sài gòn thương tín")) return "970403";
+        if (lower.contains("agribank") || lower.contains("nông nghiệp")) return "970405";
+        if (lower.contains("vib") || lower.contains("quốc tế")) return "970441";
+        if (lower.contains("hdbank")) return "970437";
+        if (lower.contains("shb")) return "970443";
+        if (lower.contains("ocb") || lower.contains("phương đông")) return "970448";
+        if (lower.contains("msb") || lower.contains("hàng hải")) return "970426";
+        if (lower.contains("eximbank") || lower.contains("eib")) return "970431";
+        if (lower.contains("seabank")) return "970440";
+        if (lower.contains("lpbank") || lower.contains("lienviet")) return "970449";
+        if (lower.contains("namabank") || lower.contains("nam á")) return "970428";
+        if (lower.contains("cake")) return "546034";
+        if (lower.contains("timo")) return "963388";
+        return "970436";
     }
 
     private String generateOrderCode(OffsetDateTime now) {
